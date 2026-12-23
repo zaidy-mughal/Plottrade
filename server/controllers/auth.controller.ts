@@ -46,8 +46,8 @@ export const signin = async (
     res
       .cookie("access_token", token, {
         httpOnly: true,
-        secure: true,
-        sameSite: "none",
+        secure: process.env.COOKIE_SECURE !== "false",
+        sameSite: process.env.COOKIE_SECURE === "false" ? "lax" : "none",
         maxAge: 24 * 60 * 60 * 1000,
       })
       .status(200)
@@ -81,8 +81,8 @@ export const google = async (
       res
         .cookie("access_token", token, {
           httpOnly: true,
-          secure: true,
-          sameSite: "none",
+          secure: process.env.COOKIE_SECURE !== "false",
+          sameSite: process.env.COOKIE_SECURE === "false" ? "lax" : "none",
           maxAge: 24 * 60 * 60 * 1000,
         })
         .status(200)
@@ -111,8 +111,8 @@ export const google = async (
       res
         .cookie("access_token", token, {
           httpOnly: true,
-          secure: true,
-          sameSite: "none",
+          secure: process.env.COOKIE_SECURE !== "false",
+          sameSite: process.env.COOKIE_SECURE === "false" ? "lax" : "none",
           maxAge: 24 * 60 * 60 * 1000,
         })
         .status(200)

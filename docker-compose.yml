@@ -1,14 +1,48 @@
-version: '3.8'
-
 services:
-  server:
-    image: zaydecode/server:latest
-    build:
-      context: ./server
-      dockerfile: Dockerfile
+  db:
+    build: ./database
+    image: ${DOCKERHUB_USERNAME:-zaydecode}/plottrade-db:${IMAGE_TAG:-latest}
+    volumes:
+      - mongo-data:/data/db
+    networks: [plottrade]
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      interval: 5s
+      retries: 20
+
+  backend:
+    build: ./server
+    image: ${DOCKERHUB_USERNAME:-zaydecode}/plottrade-backend:${IMAGE_TAG:-latest}
     environment:
-      - AWS_SECRET_ID=prod/plottrade/mern
-      - AWS_REGION=us-east-1
-    ports:
-      - "5000:5000" # Exposed directly so the AWS ALB Target Group can hit it
+      NODE_ENV: docker
+      COOKIE_SECURE: "false"
+      DB_CONNECTION_STRING: mongodb://db:27017/plottrade
+      JWT_SECRET: ${JWT_SECRET:-local-dev-secret}
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [plottrade]
     restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./client
+      args:
+        VITE_CLOUDINARY_URL: ${VITE_CLOUDINARY_URL:-}
+        VITE_FIREBASE_API_KEY: ${VITE_FIREBASE_API_KEY:-}
+        VITE_FIREBASE_AUTH_DOMAIN: ${VITE_FIREBASE_AUTH_DOMAIN:-}
+        VITE_FIREBASE_PROJECT_ID: ${VITE_FIREBASE_PROJECT_ID:-}
+        VITE_FIREBASE_STORAGE_BUCKET: ${VITE_FIREBASE_STORAGE_BUCKET:-}
+        VITE_FIREBASE_MESSAGING_SENDER_ID: ${VITE_FIREBASE_MESSAGING_SENDER_ID:-}
+        VITE_FIREBASE_APP_ID: ${VITE_FIREBASE_APP_ID:-}
+    image: ${DOCKERHUB_USERNAME:-zaydecode}/plottrade-frontend:${IMAGE_TAG:-latest}
+    ports:
+      - "8080:80"
+    depends_on: [backend]
+    networks: [plottrade]
+
+networks:
+  plottrade:
+
+volumes:
+  mongo-data:
