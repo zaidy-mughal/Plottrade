@@ -1,2 +1,5 @@
 certbot/conf/
 certbot/www/
+.env
+
+/lab-submission/

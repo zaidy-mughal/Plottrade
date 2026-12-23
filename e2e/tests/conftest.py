@@ -7,7 +7,7 @@ from selenium import webdriver
 @pytest.fixture(scope="function")
 def driver():
     options = webdriver.ChromeOptions()
-    options.add_argument("--start-maximized")
+    options.add_argument("--window-size=1440,960")
     options.add_argument("--no-sandbox")
     options.add_argument("--disable-dev-shm-usage")
 
