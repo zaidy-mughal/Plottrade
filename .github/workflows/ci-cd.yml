@@ -1,0 +1,96 @@
+name: CI-CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME || 'zaydecode' }}
+  IMAGE_TAG: ${{ github.sha }}
+
+jobs:
+  build:
+    name: 1. Build Plottrade images
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose build
+        env:
+          VITE_CLOUDINARY_URL: ${{ secrets.VITE_CLOUDINARY_URL }}
+          VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_STORAGE_BUCKET: ${{ secrets.VITE_FIREBASE_STORAGE_BUCKET }}
+          VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
+          VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
+      - run: docker save $(docker compose config --images) -o images.tar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: images
+          path: images.tar
+          retention-days: 1
+          compression-level: 0
+
+  test:
+    name: 2. Selenium tests
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          name: images
+      - run: docker load -i images.tar
+      - run: docker compose up -d --no-build --pull never --wait
+      - run: curl -fsS --retry 30 --retry-delay 2 --retry-all-errors http://localhost:8080/api/listings
+      - run: pip install -r e2e/requirements.txt
+      - run: python -m pytest tests/test_app.py -v --html=reports/lab.html --self-contained-html
+        working-directory: e2e
+      - if: failure()
+        run: docker compose logs
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: selenium-report
+          path: e2e/reports/lab.html
+
+  push:
+    name: 3. Push tested images to Docker Hub
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: images
+      - run: docker load -i images.tar
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - run: docker compose push
+
+  deploy:
+    name: 4. Deploy to Kubernetes (staging)
+    needs: push
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: helm/kind-action@v1
+      - run: scripts/deploy-lab.sh
+      - name: Check the database through the frontend
+        run: |
+          kubectl port-forward service/frontend 8081:80 &
+          trap 'kill $!' EXIT
+          curl -fsS --retry 15 --retry-delay 2 --retry-all-errors http://localhost:8081/api/listings | jq -e 'type == "array"'
+        shell: bash
